@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RotiTrack: Every pack counted. Every bill paid.</title>
+<style>
+:root{--bg:#f4f4f5;--card:#fff;--ink:#141414;--mute:#4a4a52;--line:#c8c8ce;--brand:#8a4300;--ok:#0b6b35;--bad:#b3151d;color-scheme:light}
+:root[data-theme=dark]{--bg:#101012;--card:#1c1c20;--ink:#f7f7f8;--mute:#bcbcc4;--line:#43434b;--brand:#b35a06;--ok:#4cd787;--bad:#ff7b81;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,Roboto,sans-serif;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+header{background:var(--brand);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:1.25rem;margin:0}header small{display:block}
+h2{font-size:1.1rem;margin:18px 0 8px}
+main{max-width:920px;margin:auto;padding:12px}
+button,input,select,textarea{font:inherit;min-height:46px;border-radius:8px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}
+.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1.5px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:2}
+nav button{flex:1;border:0;border-radius:0;min-height:60px;padding:4px;font-size:.85rem;border-top:4px solid transparent}
+nav button.on{border-top-color:var(--brand);background:var(--bg)}
+.demo{border:2px dashed var(--brand);text-align:center;font-weight:700;padding:8px;border-radius:8px;margin-bottom:12px}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.grid .card{margin:0}
+.big{font-size:1.7rem;font-weight:800;display:block;font-variant-numeric:tabular-nums}
+.mute{color:var(--mute);font-size:.9rem}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:end}
+.row>*{flex:1}.between{display:flex;justify-content:space-between;gap:8px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+label{display:block;font-weight:600;margin-top:8px}
+label input,label select{display:block;width:100%;margin-top:4px;min-width:0}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.track{position:relative;height:26px;background:var(--card);border:1.5px solid var(--line);border-radius:6px;overflow:hidden;margin:6px 0}
+.track i{display:block;height:100%;background:var(--brand)}
+.track b{position:absolute;top:0;bottom:0;width:3px;background:var(--ink)}
+dialog{width:min(520px,95vw);max-height:90vh;background:var(--card);color:var(--ink);border:1.5px solid var(--line);border-radius:12px;padding:16px}
+dialog::backdrop{background:#000a}
+textarea{width:100%;min-height:260px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}td:first-child,th:first-child{text-align:left}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:90px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;z-index:3}
+#toast:empty{display:none}
+:focus-visible{outline:3px solid #d97a00}
+@media(min-width:720px){body{padding-bottom:0}nav{position:static;border-top:0;border-bottom:1.5px solid var(--line)}nav button{border-top:0;border-bottom:4px solid transparent;font-size:1rem}nav button.on{border-bottom-color:var(--brand)}}
+</style>
+</head>
+<body>
+<header><div><h1>RotiTrack</h1><small>Every pack counted. Every bill paid.</small></div><button data-a="theme">Light / Dark</button></header>
+<nav></nav>
+<main></main>
+<dialog></dialog>
+<div id="toast" role="status"></div>
+<script>
+(()=>{
+const KEY='rotitrack',$=s=>document.querySelector(s),main=$('main'),dlg=$('dialog'),TARGET=1375,CAP=1500;
+const EXP={raw:['Raw materials (atta, oil, salt)',93000],help:['2 Helpers',28000],gas:['Commercial LPG + electricity',24000],rent:['Shed rent',10000],fuel:['Packaging + delivery fuel',10000],waste:['Wastage / returns',6500]};
+const ymd=d=>d.toLocaleDateString('en-CA');
+const day=(n=0)=>{const d=new Date();d.setDate(d.getDate()-n);return ymd(d)};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=v=>Math.max(0,Math.round((Number(v)||0)*100)/100);
+const whole=v=>Math.round(num(v));
+const rs=v=>(v<0?'−':'')+'₹'+Math.abs(Math.round(v*100)/100).toLocaleString('en-IN');
+const sum=(a,f)=>a.reduce((x,y)=>x+f(y),0);
+const phoneOk=p=>/^[6-9]\d{9}$/.test(p);
+const dateOk=d=>/^\d{4}-\d{2}-\d{2}$/.test(d);
+const value=l=>num((l.del-l.ret)*l.rate);
+const blank=theme=>({v:1,demo:false,theme:theme||'light',clients:[],logs:[],pays:[],exp:{}});
+
+function demo(theme){
+const s=blank(theme);s.demo=true;
+s.clients=[['Sri Sai PG',220,'weekly'],['Balaji Tiffins',250,'weekly'],['Annapurna Hostel',300,'monthly'],['Metro Caterers',280,'monthly'],['Lakshmi Mess',130,'weekly'],['Green Stay PG',105,'weekly'],['Royal Events',90,'weekly']].map(([n,q,cycle],i)=>({id:'d'+i,n,p:'900000000'+(i+1),rate:6,daily:q,cycle}));
+s.clients.forEach((c,i)=>{
+for(let o=25;o>=0;o--){
+if(!o&&i>3)continue;
+s.logs.push({c:c.id,d:day(o),del:c.daily,ret:o?Math.round(c.daily*((o+i)%5)/100):0,rate:6})}
+const old=s.logs.filter(l=>l.c===c.id&&l.d<=day(i===5?15:7));
+const partial=i===2||i===3;
+const a=partial?Math.round(sum(s.logs.filter(l=>l.c===c.id),value)*.4):sum(old,value);
+s.pays.push({id:'p'+i,c:c.id,d:day(i===5?12:3),a,m:['UPI','Cash','Bank Transfer'][i%3]})});
+return s}
+
+function clean(o){
+if(!o||o.v!==1||![o.clients,o.logs,o.pays].every(Array.isArray)||!o.exp)throw 0;
+const s=blank(o.theme==='dark'?'dark':'light'),id=x=>String(x).replace(/\W/g,'');s.demo=!!o.demo;
+s.clients=o.clients.map(c=>{if(!phoneOk(c.p))throw 0;return{id:id(c.id),n:String(c.n).slice(0,60),p:c.p,rate:num(c.rate),daily:whole(c.daily),cycle:c.cycle==='monthly'?'monthly':'weekly'}});
+s.logs=o.logs.filter(l=>dateOk(l.d)).map(l=>({c:id(l.c),d:l.d,del:whole(l.del),ret:Math.min(whole(l.ret),whole(l.del)),rate:num(l.rate)}));
+s.pays=o.pays.filter(p=>dateOk(p.d)).map(p=>({id:id(p.id),c:id(p.c),d:p.d,a:num(p.a),m:['UPI','Cash','Bank Transfer'].includes(p.m)?p.m:'Cash'}));
+for(const[m,v]of Object.entries(o.exp))if(/^\d{4}-\d{2}$/.test(m))s.exp[m]=Object.fromEntries(Object.keys(EXP).map(k=>[k,num(v[k])]));
+return s}
+
+let S,canSave=true,tab='home',date=day(),month=day().slice(0,7),prev=false,timer;
+try{const raw=localStorage.getItem(KEY);S=raw?clean(JSON.parse(raw)):demo()}catch(e){S=demo();canSave=false}
+
+function toast(m){$('#toast').textContent=m;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',3500)}
+function save(msg){
+if(canSave)try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){msg='Could not save. Storage may be full or blocked.'}
+render();if(msg)toast(msg)}
+
+const logsOf=id=>S.logs.filter(l=>l.c===id).sort((a,b)=>a.d.localeCompare(b.d));
+const paysOf=id=>S.pays.filter(p=>p.c===id);
+function account(c){
+const logs=logsOf(c.id),billed=num(sum(logs,value)),paid=num(sum(paysOf(c.id),p=>p.a)),bal=num(billed-paid);
+let left=paid,oldest='';
+for(const l of logs){const v=value(l);if(left+.001>=v)left-=v;else{oldest=l.d;break}}
+const age=oldest?Math.round((Date.parse(day())-Date.parse(oldest))/864e5):0;
+return{billed,paid,bal,age,overdue:bal>0&&age>(c.cycle==='weekly'?10:35)}}
+
+function period(c){
+const s=new Date();
+if(c.cycle==='weekly')s.setDate(s.getDate()-(s.getDay()+6)%7-(prev?7:0));
+else{s.setDate(1);if(prev)s.setMonth(s.getMonth()-1)}
+const e=new Date(s);
+if(c.cycle==='weekly')e.setDate(e.getDate()+6);else{e.setMonth(e.getMonth()+1);e.setDate(0)}
+const from=ymd(s),to=ymd(e),all=logsOf(c.id),logs=all.filter(l=>l.d>=from&&l.d<=to);
+const earlier=num(sum(all.filter(l=>l.d<from),value)-sum(paysOf(c.id).filter(p=>p.d<from),p=>p.a));
+const paid=num(sum(paysOf(c.id).filter(p=>p.d>=from),p=>p.a));
+const amt=num(sum(logs,value));
+return{from,to,logs,earlier,paid,amt,due:num(earlier+amt-paid),del:sum(logs,l=>l.del),ret:sum(logs,l=>l.ret)}}
+
+function invoice(c){
+const p=period(c),rates={};
+p.logs.forEach(l=>rates[l.rate]=(rates[l.rate]||0)+l.del-l.ret);
+return[`Namaste, ${c.n}`,`Chapati bill: ${p.from} to ${p.to}`,'',...p.logs.map(l=>`${l.d.slice(5)}: ${l.del} − ${l.ret} = ${l.del-l.ret} × ₹${l.rate}`),'',`Delivered ${p.del} − Returned ${p.ret} = Net ${p.del-p.ret}`,...Object.entries(rates).map(([r,q])=>`${q} × ₹${r} = ${rs(q*r)}`),`Earlier balance: ${rs(p.earlier)}`,`Paid since ${p.from}: ${rs(p.paid)}`,`Balance Due: ${rs(p.due)}`,'','Please check the counts and pay by UPI, cash or bank transfer. Thank you!'].join('\n')}
+
+const expFor=m=>S.exp[m]||Object.fromEntries(Object.entries(EXP).map(([k,v])=>[k,v[1]]));
+const expTotal=m=>sum(Object.values(expFor(m)),x=>x);
+function estimate(){
+let days=[...new Set(S.logs.map(l=>l.d))].sort().reverse();
+if(days.length>1)days=days.filter(d=>d!==day());
+days=days.slice(0,26);
+return days.length?{n:days.length,net:sum(S.logs.filter(l=>days.includes(l.d)),value)/days.length*26-expTotal(day().slice(0,7))}:null}
+
+const card=(t,v,s='',cls='')=>`<div class="card"><span class="mute">${t}</span><span class="big ${cls}">${v}</span><span class="mute">${s}</span></div>`;
+const field=(label,name,val='',extra='type="number" min="0" step="0.01" inputmode="decimal" required')=>`<label>${label}<input name="${name}" value="${esc(val)}" ${extra}></label>`;
+const qty='type="number" min="0" step="1" inputmode="numeric" required';
+const btn=(a,id,label,cls='')=>`<button type="button" data-a="${a}" data-id="${id}" class="${cls}">${label}</button>`;
+const addBtn=()=>btn('client','','+ Add client','pri');
+
+const views={
+home(){
+const t=S.logs.filter(l=>l.d===day()),made=sum(t,l=>l.del),ret=sum(t,l=>l.ret),acc=S.clients.map(c=>[c,account(c)]),late=acc.filter(x=>x[1].overdue),e=estimate();
+return`<h2>Today’s Batch</h2><div class="card"><div class="between"><b>${made.toLocaleString('en-IN')} dispatched</b><span>Capacity ${CAP}</span></div><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="${CAP}" aria-valuenow="${made}"><i style="width:${Math.min(100,made/CAP*100)}%"></i><b style="left:${TARGET/CAP*100}%" title="Target"></b></div><span class="${made>CAP?'bad':'mute'}">${made>CAP?'Over capacity by '+(made-CAP):(CAP-made)+' left to capacity. Line marks the '+TARGET+' target.'}</span></div>
+<div class="grid">${card('Today’s Target',TARGET,Math.max(0,TARGET-made)+' still to dispatch')}${card('Dispatched',made,t.length+' of '+S.clients.length+' clients')}${card('Returned / Damaged',ret,made?(ret/made*100).toFixed(1)+'% today':'')}${card('Pending B2B Receivables',rs(sum(acc,x=>Math.max(0,x[1].bal))),late.length+' overdue',late.length?'bad':'')}${card('Est. Monthly Profit',e?rs(e.net):'No data',e?`Net billing of ${e.n} day(s) × 26, minus expenses`:'',e&&e.net<0?'bad':'ok')}</div>
+${late.length?'<h2>Overdue</h2>'+late.map(([c,a])=>`<div class="card"><b>${esc(c.n)}</b><span class="big bad">${rs(a.bal)}</span><span class="mute">Oldest unpaid delivery is ${a.age} days old</span><div class="row">${btn('pay',c.id,'Record Payment')}${btn('remind',c.id,'Remind')}</div></div>`).join(''):''}
+<div class="row"><button class="pri" data-a="tab" data-v="log">Log dispatch</button></div>`},
+log(){
+return`<h2>Daily Log</h2><label>Delivery date<input type="date" id="date" value="${date}" max="${day()}"></label><div class="row">${addBtn()}</div><br>${S.clients.map(c=>{
+const l=S.logs.find(x=>x.c===c.id&&x.d===date),del=l?l.del:c.daily,ret=l?l.ret:0,rate=l?l.rate:c.rate;
+return`<form class="card" data-f="log" data-id="${c.id}"><div class="between"><b>${esc(c.n)}</b><span class="${l?'ok':'mute'}">${l?'✔ Delivered':'Pending'}</span></div><div class="three">${field('Delivered','del',del,qty)}${field('Returned','ret',ret,qty)}${field('Rate ₹','rate',rate)}</div><div class="row"><output><b>${del-ret}</b> net = <b>${rs((del-ret)*rate)}</b></output><button class="${l?'':'pri'}">${l?'Update':'Mark Delivered'}</button></div></form>`}).join('')||'<p>Add your first client to start logging.</p>'}`},
+bills(){
+return`<h2>Clients &amp; Bills</h2><div class="row">${btn('per','',prev?'Show current period':'Show previous period')}${addBtn()}</div><br>${S.clients.map(c=>{
+const a=account(c),p=period(c);
+return`<div class="card"><div class="between"><b>${esc(c.n)}</b><b class="${a.overdue?'bad':a.bal>0?'':'ok'}">${a.overdue?'Overdue':a.bal>0?'Due':'Clear'}</b></div><span class="mute">${c.p}, billed ${c.cycle}. ${p.from} to ${p.to}</span><div>Delivered ${p.del}, returned ${p.ret}, net <b>${p.del-p.ret}</b> (${rs(p.amt)})</div><div class="mute">All time: billed ${rs(a.billed)}, paid ${rs(a.paid)}</div><span class="big">${a.bal<0?'Advance '+rs(-a.bal):'Balance '+rs(a.bal)}</span><div class="row">${btn('pay',c.id,'Record Payment','pri')}${btn('history',c.id,'History')}${btn('remind',c.id,'Remind')}${btn('client',c.id,'Edit')}</div></div>`}).join('')||'<p>No clients yet.</p>'}`},
+expenses(){
+const x=expFor(month);
+return`<h2>Monthly expenses</h2><form class="card" data-f="exp">${field('Month','month',month,'type="month" required')}${Object.entries(EXP).map(([k,v])=>field(v[0]+' (₹)',k,x[k])).join('')}<span class="big">Total ${rs(expTotal(month))}</span><div class="row"><button class="pri">Save expenses</button></div></form>`},
+reports(){
+const l=S.logs.filter(x=>x.d.startsWith(month)),made=sum(l,x=>x.del),ret=sum(l,x=>x.ret),rev=sum(l,value),ex=expTotal(month),days=new Set(l.map(x=>x.d)).size;
+return`<h2>Monthly summary</h2><label>Month<input type="month" id="month" value="${month}"></label><p class="mute">${days} day(s) logged. Expenses are for the full month.</p><div class="grid">${card('Total Chapatis Made',made.toLocaleString('en-IN'))}${card('Total Returned',(made?(ret/made*100).toFixed(1):0)+'%',ret+' chapatis')}${card('Revenue',rs(rev),'Net billed')}${card('Expenses',rs(ex))}${card('Net Profit',rs(rev-ex),'',rev<ex?'bad':'ok')}</div>
+<h2>Your data</h2><div class="grid"><button data-a="csv">Export B2B Billing CSV</button><button data-a="json">Download JSON Backup</button><button data-a="restore">Restore Backup</button><button data-a="reset">Reset Demo Data</button><button data-a="empty" class="bad">Start Empty</button></div><input type="file" id="file" accept=".json,application/json" hidden>`}};
+
+function render(){
+document.documentElement.dataset.theme=S.theme;
+$('nav').innerHTML=[['home','Home'],['log','Daily Log'],['bills','Bills'],['expenses','Expenses'],['reports','Reports']].map(([k,l])=>`<button data-a="tab" data-v="${k}" class="${k===tab?'on':''}">${l}</button>`).join('');
+main.innerHTML=(S.demo?'<div class="demo">DEMO DATA. Use Reports → Start Empty before real entries.</div>':'')+(canSave?'':'<div class="demo">Saved data could not be read, so nothing is being saved. Restore a backup in Reports.</div>')+views[tab]()}
+
+function modal(title,body,kind,id=''){
+dlg.innerHTML=`<h2>${title}</h2><form data-f="${kind}" data-id="${id}">${body}<div class="row"><button type="button" data-a="x">Close</button>${kind?'<button class="pri">Save</button>':''}</div></form>`;
+if(!dlg.open)dlg.showModal()}
+
+function history(c){
+const rows=[...logsOf(c.id).map(l=>({d:l.d,t:`${l.del} − ${l.ret} = ${l.del-l.ret} × ₹${l.rate}`,a:rs(value(l)),k:'L'+l.d})),...paysOf(c.id).map(p=>({d:p.d,t:'Paid by '+p.m,a:'−'+rs(p.a),k:'P'+p.id}))].sort((a,b)=>b.d.localeCompare(a.d));
+modal('History: '+esc(c.n),`<div class="scroll"><table>${rows.map(r=>`<tr><td>${r.d}</td><td>${r.t}</td><td>${r.a}</td><td><button type="button" data-a="del" data-id="${c.id}" data-v="${r.k}" aria-label="Delete entry">✕</button></td></tr>`).join('')||'<tr><td>No entries yet.</td></tr>'}</table></div>`,'')}
+
+function download(name,text,type){
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+
+function replace(next,msg){S=next;canSave=true;dlg.close();save(msg)}
+
+const acts={
+tab:v=>{tab=v;if(v==='log')date=day();render();scrollTo(0,0)},
+theme:()=>{S.theme=S.theme==='dark'?'light':'dark';save()},
+x:()=>dlg.close(),
+per:()=>{prev=!prev;render()},
+client:(v,c)=>modal(c?'Edit client':'Add client',field('Client name','n',c?c.n:'','type="text" maxlength="60" required')+field('10-digit mobile','p',c?c.p:'','type="tel" inputmode="numeric" maxlength="10" required')+field('Rate per chapati (₹)','rate',c?c.rate:6)+field('Usual daily quantity','daily',c?c.daily:'',qty)+`<label>Billing<select name="cycle"><option value="weekly">Weekly</option><option value="monthly" ${c&&c.cycle==='monthly'?'selected':''}>Monthly</option></select></label>`,'client',c?c.id:''),
+pay:(v,c)=>{const a=account(c);modal('Payment: '+esc(c.n),`<p>Balance <b>${rs(a.bal)}</b>. Change the amount for part payment.</p>`+field('Amount (₹)','a',a.bal>0?a.bal:'','type="number" min="0.01" step="0.01" inputmode="decimal" required')+field('Date','d',day(),`type="date" max="${day()}" required`)+'<label>Method<select name="m"><option>UPI</option><option>Cash</option><option>Bank Transfer</option></select></label>','pay',c.id)},
+history:(v,c)=>history(c),
+del:(v,c)=>{if(!confirm('Delete this entry?'))return;
+if(v[0]==='L')S.logs=S.logs.filter(l=>!(l.c===c.id&&l.d===v.slice(1)));else S.pays=S.pays.filter(p=>p.id!==v.slice(1));
+save('Entry deleted');history(c)},
+remind:(v,c)=>modal('Bill: '+esc(c.n),`<p class="mute">${prev?'Previous':'Current'} period. Edit before sending.</p><textarea id="msg" aria-label="Message">${esc(invoice(c))}</textarea><div class="row">${btn('copy','','Copy')}${btn('wa',c.id,'Open WhatsApp','pri')}</div>`,''),
+copy:()=>{const m=$('#msg'),old=()=>{m.select();toast(document.execCommand('copy')?'Copied':'Select the text and copy it.')};navigator.clipboard?navigator.clipboard.writeText(m.value).then(()=>toast('Copied'),old):old()},
+wa:(v,c)=>window.open(`https://wa.me/91${c.p}?text=${encodeURIComponent($('#msg').value)}`,'_blank','noopener'),
+csv:()=>{
+const q=v=>{let s=String(v);if(typeof v==='string'&&/^[=+\-@\t\r]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
+const rows=S.clients.map(c=>{const p=period(c),a=account(c);return[c.n,c.p,c.cycle,p.from,p.to,p.del,p.ret,p.del-p.ret,p.amt,a.billed,a.paid,a.bal]});
+download(`b2b-billing-${day()}.csv`,'\ufeff'+[['Client','Mobile','Cycle','From','To','Delivered','Returned','Net','Period amount','All-time billed','All-time paid','Balance'],...rows].map(r=>r.map(q).join(',')).join('\r\n'),'text/csv')},
+json:()=>download(`rotitrack-backup-${day()}.json`,JSON.stringify(S,null,2),'application/json'),
+restore:()=>$('#file').click(),
+reset:()=>{if(confirm('Replace ALL current data with demo data?'))replace(demo(S.theme),'Demo data restored')},
+empty:()=>{if(confirm('Delete ALL clients, deliveries, payments and expenses?'))replace(blank(S.theme),'Started empty')}};
+
+document.addEventListener('click',e=>{
+const b=e.target.closest('[data-a]');if(!b)return;
+acts[b.dataset.a](b.dataset.v,S.clients.find(c=>c.id===b.dataset.id))});
+
+document.addEventListener('submit',e=>{
+e.preventDefault();
+const f=e.target,el=f.elements,kind=f.dataset.f,id=f.dataset.id;
+if(kind==='log'){
+const del=whole(el.del.value),ret=whole(el.ret.value),rate=num(el.rate.value);
+if(!del||!rate)return toast('Delivered quantity and rate must be above zero.');
+if(ret>del)return toast('Returns cannot be more than delivered.');
+const l=S.logs.find(x=>x.c===id&&x.d===date);
+if(l)Object.assign(l,{del,ret,rate});else S.logs.push({c:id,d:date,del,ret,rate});
+return save('Delivery saved')}
+if(kind==='exp'){
+month=el.month.value;S.exp[month]=Object.fromEntries(Object.keys(EXP).map(k=>[k,num(el[k].value)]));return save('Expenses saved')}
+if(kind==='client'){
+const n=el.n.value.trim(),p=el.p.value.trim(),rate=num(el.rate.value);
+if(!n)return toast('Enter the client name.');
+if(!phoneOk(p))return toast('Enter a valid 10-digit mobile starting 6 to 9.');
+if(!rate)return toast('Rate must be above zero.');
+const data={n,p,rate,daily:whole(el.daily.value),cycle:el.cycle.value},c=S.clients.find(x=>x.id===id);
+if(c)Object.assign(c,data);else S.clients.push({id:'c'+Date.now().toString(36),...data})}
+if(kind==='pay'){
+const a=num(el.a.value);if(!a)return toast('Enter an amount above zero.');
+S.pays.push({id:'p'+Date.now().toString(36),c:id,d:el.d.value,a,m:el.m.value})}
+dlg.close();save('Saved')});
+
+document.addEventListener('input',e=>{
+const f=e.target.closest('[data-f=log]');if(!f)return;
+const el=f.elements,n=whole(el.del.value)-whole(el.ret.value);
+f.querySelector('output').textContent=`${n} net = ${rs(n*num(el.rate.value))}`});
+
+document.addEventListener('change',e=>{
+const t=e.target;
+if(t.id==='date'&&t.value){date=t.value;render()}
+if((t.id==='month'||t.name==='month')&&t.value){month=t.value;render()}
+if(t.id==='file'&&t.files[0])t.files[0].text().then(x=>{
+const next=clean(JSON.parse(x));
+if(confirm('Replace current data with this backup?'))replace(next,'Backup restored')}).catch(()=>toast('That file is not a valid RotiTrack backup.'))});
+
+render();
+})();
+</script>
+</body>
+</html>
